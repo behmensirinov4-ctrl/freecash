@@ -36,16 +36,8 @@ class Database {
                 return resolve();
             }
 
-            let dbPath = process.env.SQLITE_DB_PATH
-                ? process.env.SQLITE_DB_PATH
-                : path.join(__dirname, '../../database/tgtask.db');
-
-            // In production, require SQLITE_DB_PATH to avoid accidental ephemeral DBs
-            if ((process.env.NODE_ENV || 'production') === 'production' && !process.env.SQLITE_DB_PATH) {
-                const msg = 'SQLITE_DB_PATH must be set in production. Refusing to start with ephemeral DB.';
-                console.error(msg);
-                return reject(new Error(msg));
-            }
+            // Baza yolunu birbaşa /tmp olaraq təyin edirik (Render üçün)
+            let dbPath = '/tmp/tgtask.db';
 
             try {
                 const dir = path.dirname(dbPath);
@@ -73,21 +65,17 @@ class Database {
 
     _transformSqlForPostgres(sql) {
         let s = String(sql);
-        // Replace SQLite datetime('now') with Postgres function
         s = s.replace(/datetime\('now'\)/gi, 'CURRENT_TIMESTAMP');
-        // Handle datetime('now', '+N minutes/hours/days') and negatives
         s = s.replace(/datetime\('now'\s*,\s*'\+(\d+)\s+minutes?'\)/gi, "CURRENT_TIMESTAMP + interval '$1 minutes'");
         s = s.replace(/datetime\('now'\s*,\s*'\-(\d+)\s+minutes?'\)/gi, "CURRENT_TIMESTAMP - interval '$1 minutes'");
         s = s.replace(/datetime\('now'\s*,\s*'\+(\d+)\s+hours?'\)/gi, "CURRENT_TIMESTAMP + interval '$1 hours'");
         s = s.replace(/datetime\('now'\s*,\s*'\-(\d+)\s+hours?'\)/gi, "CURRENT_TIMESTAMP - interval '$1 hours'");
         s = s.replace(/datetime\('now'\s*,\s*'\+(\d+)\s+days?'\)/gi, "CURRENT_TIMESTAMP + interval '$1 days'");
         s = s.replace(/datetime\('now'\s*,\s*'\-(\d+)\s+days?'\)/gi, "CURRENT_TIMESTAMP - interval '$1 days'");
-        // Boolean: leave to Postgres defaults
         return s;
     }
 
     _convertParamsForPostgres(sql, params) {
-        // Convert positional '?' to $1, $2, ... for pg
         if (!params || params.length === 0) return { text: sql, params };
         let i = 0;
         const text = String(sql).replace(/\?/g, () => {
@@ -115,7 +103,6 @@ class Database {
         if (!this.isConnected) throw new Error('Database not connected');
         if (this.isPostgres) {
             let text = this._transformSqlForPostgres(sql).replace(/;\s*$/, '');
-            // Try to append RETURNING id for INSERTs if not present
             if (/^\s*insert\s+/i.test(text) && !/returning\s+id/i.test(text)) {
                 text = `${text} RETURNING id`;
             }
@@ -166,7 +153,6 @@ class Database {
         });
     }
 
-    // Transaction support
     async transaction(callback) {
         if (!this.isConnected) throw new Error('Database not connected');
         if (this.isPostgres) {
